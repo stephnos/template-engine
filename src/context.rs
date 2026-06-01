@@ -63,73 +63,67 @@ impl Value {
     }
 }
 
-fn format_number(n: f64) -> String {
-    if n.fract() == 0.0 && n.is_finite() {
-        format!("{}", n as i64)
-    } else {
-        n.to_string()
-    }
+pub struct Context {
+    data: HashMap<String, Value>,
 }
 
-impl From<String> for Value {
-    fn from(s: String) -> Self {
-        Self::String(s)
+impl Context {
+    pub fn new() -> Self {
+        Self::default()
     }
-}
 
-impl From<&str> for Value {
-    fn from(s: &str) -> Self {
-        Self::String(s.to_string())
+    pub fn insert(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.data.insert(key.into(), value.into());
+        self
     }
-}
 
-impl From<bool> for Value {
-    fn from(b: bool) -> Self {
-        Self::Bool(b)
+    pub fn from_map(map: HashMap<String, Value>) -> Self {
+        Self { data: map }
     }
-}
 
-impl From<i64> for Value {
-    fn from(n: i64) -> Self {
-        Self::Number(n as f64)
+    pub fn from_json(json: &str) -> Result<Self, TemplateError> {
+        let value: serde_json::Value = serde_json::from_str(json)?;
+        match Value::from(value) {
+            Value::Object(map) => Ok(Self { data: map }),
+            _ => Err(TemplateError::TypeError {
+                message: "json context must be a top-level object".into(),
+            }),
+        }
     }
-}
 
-impl From<f64> for Value {
-    fn from(n: f64) -> Self {
-        Self::Number(n)
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.data.get(key)
     }
-}
 
-impl From<Vec<Value>> for Value {
-    fn from(v: Vec<Value>) -> Self {
-        Self::Array(v)
+    pub fn with_binding(&self, key: impl Into<String>, value: Value) -> Self {
+        let mut data = self.data.clone();
+        data.insert(key.into(), value);
+        Self { data }
     }
-}
 
-impl From<HashMap<String, Value>> for Value {
-    fn from(map: HashMap<String, Value>) -> Self {
-        Self::Object(map)
-    }
-}
+    pub fn resolve_path(&self, path: &[String]) -> Result<&Value, TemplateError> {
+        if path.is_empty() {
+            return Err(TemplateError::VariableNotFound {
+                path: String::new(),
+            });
+        }
 
-impl From<serde_json::Value> for Value {
-    fn from(json: serde_json::Value) -> Self {
-        match json {
-            serde_json::Value::Null => Self::Null,
-            serde_json::Value::Bool(b) => Self::Bool(b),
-            serde_json::Value::Number(n) => Self::Number(n.as_f64().unwrap_or(0.0)),
-            serde_json::Value::String(s) => Self::String(s),
-            serde_json::Value::Array(items) => {
-                Self::Array(items.into_iter().map(Value::from).collect())
-            }
-            serde_json::Value::Object(map) => Self::Object(
-                map.into_iter()
-                    .map(|(k, v)| (k, Value::from(v)))
-                    .collect(),
-            ),
+        let root = self
+            .data
+            .get(&path[0])
+            .ok_or_else(|| TemplateError::VariableNotFound {
+                path: path.join("."),
+            })?;
+
+        if path.len() == 1 {
+            Ok(root)
+        } else {
+            root.resolve_path(&path[1..]).map_err(|err| match err {
+                TemplateError::VariableNotFound { .. } => TemplateError::VariableNotFound {
+                    path: path.join("."),
+                },
+                other => other,
+            })
         }
     }
 }
-
-#[derive(Debug, Clone, Default)]
