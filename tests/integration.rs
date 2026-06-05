@@ -32,6 +32,35 @@ fn missing_variable_returns_error() {
 }
 
 #[test]
+fn if_else_and_for_loops() {
+    let source = "{% if active %}ON{% else %}OFF{% endif %}|{% for n in nums %}{{ n }}{% endfor %}";
+    let template = Template::compile(source).unwrap();
+
+    let context = Context::new()
+        .insert("active", false)
+        .insert(
+            "nums",
+            Value::Array(vec![Value::from(1), Value::from(2), Value::from(3)]),
+        );
+
+    assert_eq!(template.render(&context).unwrap(), "OFF|123");
+}
+
+#[test]
+fn nested_property_access() {
+    let mut inner = HashMap::new();
+    inner.insert("city".into(), Value::from("Paris"));
+
+    let mut user = HashMap::new();
+    user.insert("address".into(), Value::Object(inner));
+
+    let context = Context::from_map([("user".into(), Value::Object(user))].into());
+    let template = Template::compile("City: {{ user.address.city }}").unwrap();
+
+    assert_eq!(template.render(&context).unwrap(), "City: Paris");
+}
+
+#[test]
 fn json_context_integration() {
     let template = Template::compile("{{ a }} + {{ b }} = {{ sum }}").unwrap();
     let out = template
